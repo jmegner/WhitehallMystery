@@ -5,39 +5,72 @@ import { streetDistances, viableJackLocations, type InvestigatorWeights } from '
 import type { InvestigatorKnowledge, Positions } from './investigatorTactics'
 import type { PublicMoveEvidence, Quadrant } from './types'
 
-export interface GoalModel { quadrant: Quadrant; potential: ReadonlyMap<number, number> }
+export interface GoalModel {
+  quadrant: Quadrant
+  potential: ReadonlyMap<number, number>
+}
 export interface BeliefHistory { position: number; goal: number; visited: bigint; probability: number }
-export interface InvestigatorBelief { histories: BeliefHistory[]; goals: GoalModel[] }
+export interface InvestigatorBelief {
+  histories: BeliefHistory[]
+  goals: GoalModel[]
+  discoveryPrior: (reveals: readonly number[]) => ReadonlyMap<number, number>
+}
 export const locationBit = (id: number) => 1n << BigInt(id)
 
-const goalCache = new Map<string, GoalModel[]>()
-export function investigatorGoalModels(state: InvestigatorKnowledge, weights: InvestigatorWeights): GoalModel[] {
+const quadrants = ['NW', 'NE', 'SW', 'SE'] as const
+const goalCache = new Map<string, Pick<InvestigatorBelief, 'goals' | 'discoveryPrior'>>()
+function investigatorGoals(state: InvestigatorKnowledge, weights: InvestigatorWeights) {
   const reached = [...new Set([...state.reachedDiscoveries, ...state.publicRound ? [state.publicRound.start] : []])]
   const key = `${reached.join(',')}/${[...weights.targets].join(',')}`
   const cached = goalCache.get(key)
   if (cached) return cached
-  const prior = new Map<number, number>()
-  for (const scenario of easyDiscoveryScenarios()) {
-    if (!reached.every(id => scenario.ids.includes(id))) continue
-    if (scenario.ids.some(id => !reached.includes(id) && !weights.targets.has(id))) continue
-    for (const id of scenario.ids) if (weights.targets.has(id)) prior.set(id, (prior.get(id) ?? 0) + scenario.weight)
+  const scenarios = easyDiscoveryScenarios().filter(scenario => reached.every(id => scenario.ids.includes(id)) &&
+    scenario.ids.every(id => reached.includes(id) || weights.targets.has(id)))
+  const targets = new Map(quadrants.map(quadrant => [quadrant,
+    [...weights.targets].filter(id => circlesById.get(id)!.quadrant === quadrant),
+  ]))
+  const baseWeight = scenarios.reduce((sum, scenario) => sum + scenario.weight, 0)
+  const conditioned = new Map<string, ReadonlyMap<number, number>>()
+  // The prior mixes complete Easy sets with independently uniform legal
+  // choices across the remaining quadrants. Update both mixture components
+  // on a reveal before marginalizing over their remaining locations.
+  const discoveryPrior = (reveals: readonly number[]) => {
+    const key = reveals.join(',')
+    const cached = conditioned.get(key)
+    if (cached) return cached
+    const revealedQuadrants = new Set(reveals.map(id => circlesById.get(id)!.quadrant))
+    const prior = new Map<number, number>()
+    let matchingWeight = 0
+    for (const scenario of scenarios) {
+      if (!reveals.every(id => scenario.ids.includes(id))) continue
+      matchingWeight += scenario.weight
+      for (const id of scenario.ids) if (weights.targets.has(id)) prior.set(id, (prior.get(id) ?? 0) + scenario.weight)
+    }
+    const uniformLikelihood = [...revealedQuadrants].reduce((mass, quadrant) => mass / targets.get(quadrant)!.length, 1)
+    const easyMass = baseWeight ? 0.9 * matchingWeight / baseWeight : 0
+    const easyFraction = easyMass / (easyMass + 0.1 * uniformLikelihood)
+    const probabilities = new Map<number, number>()
+    for (const [quadrant, ids] of targets) {
+      if (revealedQuadrants.has(quadrant)) continue
+      for (const id of ids) probabilities.set(id, (matchingWeight ? easyFraction * (prior.get(id) ?? 0) / matchingWeight : 0) +
+        (1 - easyFraction) / ids.length)
+    }
+    if (conditioned.size >= 256) conditioned.clear()
+    conditioned.set(key, probabilities)
+    return probabilities
   }
+  const probabilities = discoveryPrior([])
   const goals: GoalModel[] = []
-  for (const quadrant of ['NW', 'NE', 'SW', 'SE'] as const) {
-    const targets = [...weights.targets].filter(id => circlesById.get(id)!.quadrant === quadrant)
-    if (!targets.length) continue
-    const total = targets.reduce((sum, id) => sum + (prior.get(id) ?? 0), 0)
-    // Easy is a prior, never a deduction. Every eligible white location keeps
-    // support, including human games whose discoveries were not sampled Easy.
-    const probabilities = targets.map(id => ({ id, probability: total ?
-      0.9 * (prior.get(id) ?? 0) / total + 0.1 / targets.length : 1 / targets.length }))
-    const potential = new Map(circles.map(({ id }) => [id, Math.log2(probabilities.reduce((sum, goal) =>
-      sum + goal.probability * 2 ** (-streetDistances.get(id)!.get(goal.id)! / 2), 0))]))
+  for (const [quadrant, ids] of targets) {
+    if (!ids.length) continue
+    const potential = new Map(circles.map(({ id }) => [id, Math.log2(ids.reduce((sum, goal) =>
+      sum + probabilities.get(goal)! * 2 ** (-streetDistances.get(id)!.get(goal)! / 2), 0))]))
     goals.push({ quadrant, potential })
   }
+  const result = { goals, discoveryPrior }
   if (goalCache.size > 32) goalCache.clear()
-  goalCache.set(key, goals)
-  return goals
+  goalCache.set(key, result)
+  return result
 }
 
 const adjacentCounts = new Map(circles.map(({ id }) => [id,
@@ -52,15 +85,21 @@ export function routePolicy(positions: Positions, goals: GoalModel[]) {
       .filter(id => id === start || !occupied.has(id)).flatMap(adjacentCirclesForCrossing))
     for (const id of threatened) threats.set(id, (threats.get(id) ?? 0) + 1)
   }
-  const mobility = new Map(circles.map(({ id }) => [id, [...jackTransitions.get(id)!.values()]
-    .filter(paths => paths.some(path => path.every(crossing => !occupied.has(crossing)))).length]))
-  return (paths: number[][], goal: number, remaining: number): number[] => {
+  const safety = new Map<number, number>()
+  const utility = (id: number, goal: number, remaining: number) => {
+    let positionValue = safety.get(id)
+    if (positionValue === undefined) {
+      const mobility = [...jackTransitions.get(id)!.values()]
+        .filter(paths => paths.some(path => path.every(crossing => !occupied.has(crossing)))).length
+      positionValue = -1.5 * (threats.get(id) ?? 0) + 0.3 * Math.log1p(mobility) + 0.08 * adjacentCounts.get(id)!
+      safety.set(id, positionValue)
+    }
+    return (1.4 + Math.max(0, 6 - remaining) / 3) * (goals[goal]?.potential.get(id) ?? 0) + positionValue
+  }
+  const probabilities = (paths: number[][], goal: number, remaining: number): number[] => {
     const counts = new Map<number, number>()
     for (const path of paths) counts.set(path.at(-1)!, (counts.get(path.at(-1)!) ?? 0) + 1)
-    const utilities = [...counts.keys()].map(id => ({ id, value:
-      (1.4 + Math.max(0, 6 - remaining) / 3) * (goals[goal]?.potential.get(id) ?? 0) -
-      1.5 * (threats.get(id) ?? 0) + 0.3 * Math.log1p(mobility.get(id)!) + 0.08 * adjacentCounts.get(id)!,
-    }))
+    const utilities = [...counts.keys()].map(id => ({ id, value: utility(id, goal, remaining) }))
     const best = Math.max(...utilities.map(item => item.value))
     const desirability = new Map(utilities.map(item => [item.id, Math.exp(item.value - best)]))
     const total = [...desirability.values()].reduce((sum, value) => sum + value, 0)
@@ -71,26 +110,27 @@ export function routePolicy(positions: Positions, goals: GoalModel[]) {
       return (0.9 * desirability.get(id)! / total + 0.1 / counts.size) / counts.get(id)!
     })
   }
+  return { utility, probabilities }
 }
 
 interface Link { previous: Node; visited: bigint; mass: number }
 interface Node { position: number; goal: number; mask: bigint; mass: number; incoming: Link[] }
 
 // Forward inference retains every (position, observed-clue mask, goal quadrant)
-// state. Backward sampling supplies bounded complete trails for correlated
-// hypothetical searches; endpoint/goal probability masses remain exact under
-// this heuristic policy. No forward particle pruning can erase a rare clue.
-export function createInvestigatorBelief(state: InvestigatorKnowledge, weights: InvestigatorWeights): InvestigatorBelief {
-  const goals = investigatorGoalModels(state, weights)
+// state. Endpoint/goal probabilities are exact under this heuristic policy.
+// No forward particle pruning can erase a rare clue.
+function forwardBelief(state: InvestigatorKnowledge, weights: InvestigatorWeights, sampleTrails: boolean) {
+  const model = investigatorGoals(state, weights)
+  const { goals } = model
   const evidence = state.publicRound
-  if (!evidence || !goals.length) return { histories: [], goals }
+  if (!evidence || !goals.length) return { frontier: [], ...model }
   const { bitForCircle, negativeUntil, observationsByMove } = buildInferenceContext(evidence)
-  if ((negativeUntil.get(evidence.start) ?? -1) >= 0) return { histories: [], goals }
+  if ((negativeUntil.get(evidence.start) ?? -1) >= 0) return { frontier: [], ...model }
   let frontier: Node[] = goals.map((_, goal) => ({ position: evidence.start, goal,
     mask: bitForCircle.get(evidence.start) ?? 0n, mass: 1 / goals.length, incoming: [] }))
   for (const [index, move] of evidence.moves.entries()) {
     const moveIndex = index + 1
-    const policy = routePolicy(move.investigatorPositions, goals)
+    const { probabilities: policy } = routePolicy(move.investigatorPositions, goals)
     const routes = new Map<number, number[][]>()
     const probabilities = new Map<string, number[]>()
     const next = new Map<string, Node>()
@@ -104,7 +144,10 @@ export function createInvestigatorBelief(state: InvestigatorKnowledge, weights: 
         if (path.some(id => (negativeUntil.get(id) ?? -1) >= moveIndex)) continue
         let mask = previous.mask
         let visited = 0n
-        for (const id of path) { mask |= bitForCircle.get(id) ?? 0n; visited |= locationBit(id) }
+        for (const id of path) {
+          mask |= bitForCircle.get(id) ?? 0n
+          if (sampleTrails) visited |= locationBit(id)
+        }
         const position = path.at(-1)!
         if ((observationsByMove.get(moveIndex) ?? []).some(observation => observation.kind === 'arrest' ?
           position === observation.circleId : observation.found && (mask & bitForCircle.get(observation.circleId)!) === 0n)) continue
@@ -113,19 +156,34 @@ export function createInvestigatorBelief(state: InvestigatorKnowledge, weights: 
         if (!node) { node = { position, goal: previous.goal, mask, mass: 0, incoming: [] }; next.set(key, node) }
         const mass = previous.mass * probabilitiesHere[routeIndex]!
         node.mass += mass
-        node.incoming.push({ previous, visited, mass })
+        if (sampleTrails) node.incoming.push({ previous, visited, mass })
       }
     }
     frontier = [...next.values()]
     const total = frontier.reduce((sum, node) => sum + node.mass, 0)
-    if (!total) return { histories: [], goals }
+    if (!total) return { frontier: [], ...model }
     for (const node of frontier) {
       node.mass /= total
       for (const link of node.incoming) link.mass /= total
     }
   }
   const viable = viableJackLocations(new Set(frontier.map(node => node.position)), weights)
-  frontier = frontier.filter(node => viable.has(node.position))
+  return { frontier: frontier.filter(node => viable.has(node.position)), ...model }
+}
+
+export function investigatorEndpointBelief(state: InvestigatorKnowledge, weights: InvestigatorWeights): Map<number, number> {
+  const { frontier } = forwardBelief(state, weights, false)
+  const total = frontier.reduce((sum, node) => sum + node.mass, 0)
+  const locations = new Map<number, number>()
+  for (const node of frontier) locations.set(node.position, (locations.get(node.position) ?? 0) + node.mass / total)
+  return locations
+}
+
+// Backward samples supply bounded trails for correlated hypothetical searches.
+export function createInvestigatorBelief(state: InvestigatorKnowledge, weights: InvestigatorWeights): InvestigatorBelief {
+  const { frontier, ...model } = forwardBelief(state, weights, true)
+  const evidence = state.publicRound
+  if (!evidence || !frontier.length) return { histories: [], ...model }
   const total = frontier.reduce((sum, node) => sum + node.mass, 0)
   const histories = new Map<string, BeliefHistory>()
   // Deterministic samples are reproducible across refreshes and unaffected by
@@ -155,7 +213,7 @@ export function createInvestigatorBelief(state: InvestigatorKnowledge, weights: 
       else histories.set(key, { position: endpoint.position, goal: endpoint.goal, visited, probability: probability / count })
     }
   }
-  return { histories: [...histories.values()], goals }
+  return { histories: [...histories.values()], ...model }
 }
 
 export function beliefLocations(histories: BeliefHistory[]): Map<number, number> {

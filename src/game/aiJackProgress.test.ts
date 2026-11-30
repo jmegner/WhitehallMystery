@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { chooseJackMove, jackMoveActions } from './aiJack'
+import { chooseJackMove, jackArrestPressure, jackMoveActions } from './aiJack'
 import { jackEscapeForecast } from './aiJackLookahead'
 import { minimumDiscoveryMoves } from './aiDiscoveryDistance'
 import { createInitialGame, gameReducer, legalNormalDestinations } from './gameEngine'
@@ -111,4 +111,19 @@ describe('Jack deadline-aware escapes', () => {
     expect(chooseJackMove(next, () => 0)).toMatchObject({ type: 'normal', path: [goal] })
     expect(jackEscapeForecast({ ...state, specialRemaining: { coach: 0, alley: 0, boat: 0 } }).minimumLegalExits).toBe(0)
   })
+})
+
+test('a public clue can increase arrest pressure with the same physical threats', () => {
+  const positions = { yellow: 'JM', blue: 'HZ', red: 'JL' } as const
+  const state: GameState = { ...base(73), moveSlot: 1, roundTrail: [72, 73], investigatorPositions: positions,
+    publicRound: { start: 72, observations: [], moves: [{ type: 'normal', startSlot: 1, endSlot: 1,
+      investigatorPositions: { yellow: 'FP', blue: 'HP', red: 'HZ' } }] } }
+  const found = { ...state, publicRound: { ...state.publicRound!, observations: [
+    { kind: 'clue' as const, circleId: 73, found: true, afterMove: 1, investigator: 'red' as const },
+  ] } }
+  const diffuse = jackArrestPressure(state)
+  const informed = jackArrestPressure(found)
+  const reachable = legalNormalDestinations(state)
+  expect(reachable.map(informed.covers)).toEqual(reachable.map(diffuse.covers))
+  expect(reachable.some(id => informed.at('normal', id) > diffuse.at('normal', id))).toBe(true)
 })

@@ -1,10 +1,14 @@
 import { gameReducer, legalJackDestinations, legalNormalDestinations } from './gameEngine'
 import { adjacentCirclesForCrossing, circlesById, crossings, jackTransitions, reachableCrossings } from './mapData'
-import type { GameAction, GameState, JackMoveType } from './types'
+import type { GameAction, GameState, JackMoveType, PublicMoveEvidence } from './types'
 import { randomChoice } from './aiRandom'
 import { jackEscapeForecast } from './aiJackLookahead'
 import { minimumDiscoveryMoves } from './aiDiscoveryDistance'
 import { JACK_PROGRESS_WEIGHT, JACK_THREAT_WEIGHT, jackPacePenalty, jackSpecialCost } from './aiJackScoring'
+import { evidenceAfterMove, possibleJackLocations } from './inference'
+import { createInvestigatorWeights, viableJackLocations } from './aiInvestigatorWeights'
+import { investigatorEndpointBelief } from './aiInvestigatorBelief'
+import type { InvestigatorKnowledge } from './investigatorTactics'
 
 export interface JackPlan { type: JackMoveType; path: number[]; score: number }
 export const JACK_TIE_MARGIN = 0.5
@@ -23,17 +27,53 @@ function distancesTo(targets: number[]): Map<number, number> {
   return distances
 }
 
+export function jackArrestPressure(state: Pick<GameState, 'publicRound' | 'investigatorPositions' |
+  'reachedDiscoveries' | 'moveSlot' | 'specialRemaining'>) {
+  const occupied = new Set(Object.values(state.investigatorPositions))
+  const reach = [...occupied].map(start => new Set([...reachableCrossings(start, 2)]
+    .filter(id => id === start || !occupied.has(id)).flatMap(adjacentCirclesForCrossing)))
+  const byType = new Map<JackMoveType, Map<number, number>>()
+  const at = (type: JackMoveType, destination: number): number => {
+    if (!reach.some(ids => ids.has(destination))) return 0
+    let informed = byType.get(type)
+    if (!informed) {
+      const positions = state.investigatorPositions as PublicMoveEvidence['investigatorPositions']
+      const evidence = evidenceAfterMove(state.publicRound, type, positions, state.moveSlot)
+      const forecast: InvestigatorKnowledge = { stage: 'investigatorMove', activeInvestigator: 0,
+        clueLocations: [], checkedThisAction: [], inspectorActionMode: 'choose', investigatorPositions: positions,
+        publicRound: evidence, reachedDiscoveries: state.reachedDiscoveries,
+        moveSlot: state.moveSlot + (type === 'coach' ? 2 : 1), specialRemaining: { ...state.specialRemaining } }
+      if (type !== 'normal') forecast.specialRemaining[type] -= 1
+      // The hypothetical investigators know the move type and public evidence,
+      // then have to choose among plausible arrest locations in their reach.
+      const weights = createInvestigatorWeights(forecast)
+      const support = viableJackLocations(possibleJackLocations(evidence), weights)
+      const posterior = weights ? investigatorEndpointBelief(forecast, weights) : new Map<number, number>()
+      informed = new Map()
+      for (const ids of reach) {
+        const alternatives = [...support].filter(id => ids.has(id))
+        const total = alternatives.reduce((sum, id) => sum + (posterior.get(id) ?? 0), 0)
+        for (const id of alternatives) {
+          const uniform = 1 / alternatives.length
+          const share = total ? 0.8 * (posterior.get(id) ?? 0) / total + 0.2 * uniform : uniform
+          const pressure = 0.50 + 0.50 * Math.sqrt(share)
+          informed.set(id, (informed.get(id) ?? 0) + pressure)
+        }
+      }
+      byType.set(type, informed)
+    }
+    // Retain conservative geometric pressure, including when evidence or the
+    // lightweight opponent model does not cover a candidate.
+    return informed.get(destination) ?? reach.filter(ids => ids.has(destination)).length
+  }
+  return { at, covers: (id: number) => reach.some(ids => ids.has(id)) }
+}
+
 function bestJackMoves(state: GameState): JackPlan[] {
   const targets = state.discoveryLocations.filter(id => !state.reachedDiscoveries.includes(id))
   const distances = distancesTo(targets)
   const minimumMoves = minimumDiscoveryMoves(new Set(targets), state.specialRemaining, true)
-  const threats = new Map<number, number>()
-  for (const start of Object.values(state.investigatorPositions)) {
-    const accessible = new Set([...reachableCrossings(start, 2)]
-      .filter(id => id === start || !Object.values(state.investigatorPositions).includes(id))
-      .flatMap(adjacentCirclesForCrossing))
-    for (const id of accessible) threats.set(id, (threats.get(id) ?? 0) + 1)
-  }
+  const arrestPressure = jackArrestPressure(state)
   const candidates: JackPlan[] = []
   const timelyCandidates: JackPlan[] = []
   const consider = (type: JackMoveType, path: number[]) => {
@@ -42,7 +82,7 @@ function bestJackMoves(state: GameState): JackPlan[] {
     const distance = distances.get(destination) ?? 100
     const remaining = 15 - state.moveSlot - cost
     const exits = legalNormalDestinations(state, destination)
-    const safeExits = exits.filter(id => !threats.has(id)).length
+    const safeExits = exits.filter(id => !arrestPressure.covers(id)).length
     const adjacentCrossings = crossings.filter(crossing => adjacentCirclesForCrossing(crossing.id).includes(destination)).length
     const visits = state.roundTrail.slice(-6).filter(id => id === destination).length
     const urgency = Math.max(0, 7 - remaining)
@@ -52,7 +92,7 @@ function bestJackMoves(state: GameState): JackPlan[] {
     // Arrest range is a risk, not a certain arrest. Balance it against progress
     // and route slack rather than repeatedly retreating until escape is too late.
     // Charge Coach's extra slot as well as its token, even early in the round.
-    const score = -(threats.get(destination) ?? 0) * JACK_THREAT_WEIGHT
+    const score = -arrestPressure.at(type, destination) * JACK_THREAT_WEIGHT
       - (exits.length === 0 ? 250 : 0) + Math.min(exits.length, 12) * 0.8
       + safeExits * 1.5 + adjacentCrossings * 1.5
       - (distance + cost - 1) * (JACK_PROGRESS_WEIGHT + urgency * 3) + (distance === 0 ? 35 : 0)

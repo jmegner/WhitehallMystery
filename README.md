@@ -85,7 +85,9 @@ or a new human action continues from that point and replaces the undone future.
 Jack rates legal street and special routes for safety, mobility, discovery progress,
 recent revisits and the 15-move deadline. Backtracking is permitted and special
 tokens carry a conservation cost. His start is selected by scoring the first move
-from each discovery after investigator deployment.
+from each discovery after investigator deployment. He estimates arrest pressure
+from the public evidence each move type would produce. Concentrated investigator
+belief makes an exposed route riskier, and physical reach retains a minimum cost.
 
 Jack also looks one investigator movement turn ahead. It considers coordinated
 legal positions that close streets or threaten exits, then penalizes destinations
@@ -94,43 +96,34 @@ alternate street paths, remaining special tokens, Coach costs and discovery roun
 resets. It retains every reachable blocking crossing and six pressure candidates
 plus staying put per piece; it is a short defensive forecast, not a full-game search.
 
-Both AIs randomize tied decisions. Jack may choose routes within half a scoring
-point of the best; investigators preserve the best next-turn metric, then the
-best pursuit score, randomizing only equal plans. Search ties still prioritize the smallest
-positive outcome, then the smallest negative next-turn frontier. Each AI turn is
-seeded from the saved game ID and public state, so refreshing a pending turn
-doesn't reroll it and the investigator's randomness never uses Jack's secrets.
+Both AIs randomize tied movement decisions. Jack may choose routes within half a
+scoring point of the best. Investigators use pursuit to break ties in the team
+score. Each AI turn is seeded from the saved game ID and public state, so
+refreshing a pending turn doesn't reroll it.
 
-The investigator uses public evidence only. It checks coordinated arrest coverage
-of up to three possible locations before considering joint movement plans. A
-bounded greedy search retains six candidate crossings per piece and scores the
-team's expected **weighted next street-move destinations**, accounting for occupied
-crossings, searches stopping on a clue and overlapping coverage. Each unique
-destination receives `0.20 + 0.80 * 2^(-(distance + detour) / 2)`: distance is the
-shortest Street route to a white location in an unrevealed quadrant, and detour is
-the least extra Street distance from the public round start via this location to
-any eligible discovery. Earlier positive clues rule out visited discovery
-candidates. These weights use public information and unrestricted Street distances;
-the forecast itself respects investigator blockages.
+The investigators use public evidence only. They check guaranteed coordinated
+arrests first. A shortlist of six crossings per piece includes options for
+blocking routes and covering gaps the other pieces leave. A one-move forecast
+screens legal joint layouts before the best 48 receive a two-move evaluation.
+The score rewards arrests, information and coverage, with less credit for
+investigators who cover the same area. The route model uses the announced move
+types and samples compatible trails to estimate possible search answers.
 
-Locations that cannot reach any eligible discovery by move 15 contribute zero,
-including to hypothetical search probabilities and pursuit. The deadline bound
-allows the remaining Alley/Boat tiles, requires a final Street arrival, and counts
-Coach as two slots. It ignores future blocks and unknown secret discoveries, so
-only positions that lose even under optimistic conditions are discarded from
-planning. Forecasts normally use Street moves, but retain special escapes when
-every Street reply loses. Arrival on move 15 and discoveries awaiting reveal at
-the end of the investigator turn remain viable; projected discovery arrivals
-reset the forecast budget. Exact deduction and displayed clue counts are unchanged.
+The forecast considers available special moves when Jack can use one to escape
+nearby pressure or when every Street reply loses. It accounts for the remaining
+tokens and Coach's two-slot cost. Possible discovery arrivals branch by the
+estimated chance of a reveal, and only the reveal branch resets the clock.
+Projected reveals update the odds of discoveries in the remaining quadrants
+using the joint discovery-set prior.
+Strategic planning drops locations that fail an optimistic deadline bound.
+Exact deduction and the displayed possibilities use the full public evidence.
 
-Branch weights use counts of deadline-viable possible locations, not a learned
-probability model; hypothetical joint branches
-are a conservative approximation. Actual searches re-run exact deduction after
-every answer, preferring smaller positive branches. Pieces without useful nearby
-actions pursue the projected street frontier one and two turns ahead. Pursuit
-scores combine the team's nearest response with each investigator's own travel
-delay, so one nearby investigator cannot hide the benefit of moving distant
-teammates toward future searches. Forecasts keep all teammates' street blockages.
+During the action phase the AI compares arrests, searches and passing. An arrest
+hit ends the game and a miss removes that current location. A search checks the
+trail and a positive result ends the investigator's action. The AI recalculates
+from the public evidence after each real answer. The forecast probabilities are
+heuristic estimates of Jack's play. See the [AI experiment report](reports/ai-experiments.md)
+for the head-to-head results and replay commands.
 
 Discovery difficulty matches [Tim Jeanes's Whitehall Mystery Randomizer](https://whitehallmystery.com/):
 the Easy threshold is 4.212505796. Its location/connectivity data and fractional

@@ -1,15 +1,17 @@
 import { possibleJackLocations, possibleJackSearchOutcomes, type SearchOutcome } from './inference'
-import { adjacentCirclesForCrossing, crossings, reachableCrossings, startingCrossings } from './mapData'
+import { adjacentCirclesForCrossing, crossings, jackTransitions, reachableCrossings, startingCrossings } from './mapData'
 import { INVESTIGATOR_ORDER, type GameAction, type GameState } from './types'
 import { randomChoice, rankWithRandomTies } from './aiRandom'
 import { createInvestigatorWeights, viableJackLocations, type InvestigatorWeights } from './aiInvestigatorWeights'
 import { planInvestigatorDeployment } from './aiDeployment'
 import { InvestigatorPlanning } from './aiInvestigatorPlanning'
+import { beliefLocations } from './aiInvestigatorBelief'
 import { distanceToCircle } from './aiInvestigatorGeometry'
 import { coveringArrests, futureStreetLocations, intersection, investigatorTargets, orderedSearches, preferredArrest, usefulSearch, weightedNextPossibilities, type InvestigatorKnowledge, type Positions } from './investigatorTactics'
 export { coveringArrests, nextStreetLocations, orderedSearches, weightedNextPossibilities, type InvestigatorKnowledge } from './investigatorTactics'
 
 const adjacent = new Map(crossings.map(crossing => [crossing.id, adjacentCirclesForCrossing(crossing.id)]))
+const FULL_LAYOUT_BUDGET = 48
 
 function targetsAt(state: InvestigatorKnowledge, crossing: string, outcomes: Map<number, SearchOutcome>, possible: Set<number>) {
   return investigatorTargets(adjacent.get(crossing) ?? [], outcomes, possible,
@@ -32,7 +34,7 @@ export function investigatorAction(state: InvestigatorKnowledge, random = Math.r
     const planner = new InvestigatorPlanning(state, weights, outcomes, possible)
     if (planner.belief.histories.length) {
       const action = planner.forPositions(state.investigatorPositions).chooseAction(adjacent.get(crossing) ?? [])
-      if (action.id === undefined) return [{ type: 'passInspectorAction' }]
+      if (action.type === 'pass') return [{ type: 'passInspectorAction' }]
       return [{ type: 'setInspectorActionMode', mode: action.type },
         { type: action.type === 'arrest' ? 'arrestCircle' : 'searchCircle', circleId: action.id }]
     }
@@ -117,6 +119,26 @@ function legalDestinations(state: InvestigatorKnowledge, positions: Positions, i
   return start ? [...reachableCrossings(start, 2)].filter(id => !INVESTIGATOR_ORDER.some(other => other !== color && positions[other] === id)) : []
 }
 
+function complementaryCrossingScores(sources: Map<number, number>, partners: string[], weights?: InvestigatorWeights) {
+  const occupied = new Set(partners)
+  const blocking = new Map<string, number>()
+  const interception = new Map<number, number>()
+  for (const [from, mass] of sources) {
+    const exits = jackTransitions.get(from)!
+    for (const [to, paths] of exits) {
+      const open = paths.filter(path => path.every(id => !occupied.has(id)))
+      if (!open.length) continue
+      const value = mass * (weights?.locationWeights.get(to) ?? 1) / exits.size
+      const closest = Math.min(...partners.map(start => distanceToCircle.get(start)?.get(to) ?? Infinity))
+      interception.set(to, (interception.get(to) ?? 0) + value * Math.min(1, closest / 4))
+      for (const path of open) for (const id of path) {
+        blocking.set(id, (blocking.get(id) ?? 0) + value / open.length)
+      }
+    }
+  }
+  return { blocking, interception }
+}
+
 export function planInvestigatorMoves(state: InvestigatorKnowledge, random = Math.random): Positions {
   if (state.stage === 'investigatorSetup') return planInvestigatorDeployment(state, random)
   const weights = createInvestigatorWeights(state)
@@ -149,27 +171,42 @@ export function planInvestigatorMoves(state: InvestigatorKnowledge, random = Mat
 
   // Shortlist each piece once, then score combinations jointly. Re-ranking
   // every piece under every partial layout repeats most route forecasts.
+  const sources = planner ? beliefLocations(planner.belief.histories) : new Map([...possible].map(id => [id, 1]))
   const candidatesByColor = new Map(INVESTIGATOR_ORDER.slice(state.activeInvestigator).map((color, offset) => {
     const index = state.activeInvestigator + offset
     const movable = { ...state.investigatorPositions }
     for (const earlier of INVESTIGATOR_ORDER.slice(state.activeInvestigator, index)) delete movable[earlier]
     const candidates = legalDestinations(state, movable, index).map(id => {
       const next = { ...state.investigatorPositions, [color]: id }
-      return { id, score: planner ? planner.forPositions(next).expectedScore([options.get(id)!], [color]) :
+      return { id, score: planner ? planner.forPositions(next, false).expectedScore([options.get(id)!], [color]) :
         expectedNextPossibilities(possible, next, [options.get(id)!], outcomes, [color], weights), pursuit: pursuitScore(possible, next, weights, [color]) }
     })
-    return [color, rankWithRandomTies(candidates, (a, b) => a.score - b.score || a.pursuit - b.pursuit, random).slice(0, 6)] as const
+    const ranked = rankWithRandomTies(candidates, (a, b) => a.score - b.score || a.pursuit - b.pursuit, random)
+    const partners = INVESTIGATOR_ORDER.filter(other => other !== color)
+      .flatMap(other => state.investigatorPositions[other] ?? [])
+    const { blocking, interception } = complementaryCrossingScores(sources, partners, weights)
+    const shortlist = ranked.slice(0, 4)
+    const retain = (value: (id: string) => number) => {
+      let bestValue = 0
+      let best: typeof ranked[number] | undefined
+      for (const candidate of ranked) {
+        if (shortlist.includes(candidate)) continue
+        const score = value(candidate.id)
+        if (score > bestValue) { bestValue = score; best = candidate }
+      }
+      if (best) shortlist.push(best)
+    }
+    // Reserve one option for blocking plausible routes and one for covering
+    // an exit that is harder for the other pieces to reach from their starts.
+    retain(id => blocking.get(id) ?? 0)
+    retain(id => (adjacent.get(id) ?? []).reduce((sum, circle) => sum + (interception.get(circle) ?? 0), 0))
+    for (const candidate of ranked) if (shortlist.length < 6 && !shortlist.includes(candidate)) shortlist.push(candidate)
+    return [color, shortlist] as const
   }))
+  const layouts: Array<{ positions: Positions; actions: number[][] }> = []
   const search = (positions: Positions, index: number) => {
     if (index === 3) {
-      const actions = INVESTIGATOR_ORDER.map(color => options.get(positions[color]!)!)
-      const score = planner ? planner.forPositions(positions).expectedScore(actions) :
-        expectedNextPossibilities(possible, positions, actions, outcomes, INVESTIGATOR_ORDER, weights)
-      if (score > bestScore + 1e-9) return
-      const pursuit = pursuitScore(possible, positions, weights)
-      if (score < bestScore - 1e-9) { bestScore = score; bestPursuit = Infinity; finalists = [] }
-      bestPursuit = Math.min(bestPursuit, pursuit)
-      finalists.push({ positions, pursuit })
+      layouts.push({ positions, actions: INVESTIGATOR_ORDER.map(color => options.get(positions[color]!)!) })
       return
     }
     const color = INVESTIGATOR_ORDER[index]!
@@ -178,6 +215,20 @@ export function planInvestigatorMoves(state: InvestigatorKnowledge, random = Mat
     for (const { id } of candidatesByColor.get(color)!) if (legal.has(id)) search({ ...positions, [color]: id }, index + 1)
   }
   search(state.investigatorPositions, state.activeInvestigator)
+  // Recheck the best one-ply layouts at full depth. Exact capture coverage
+  // was already checked against all legal combinations before either cutoff.
+  const contenders = planner && layouts.length > FULL_LAYOUT_BUDGET ? layouts.map(layout => ({ ...layout,
+    score: planner.forPositions(layout.positions, false).expectedScore(layout.actions),
+  })).sort((a, b) => a.score - b.score).slice(0, FULL_LAYOUT_BUDGET) : layouts
+  for (const { positions, actions } of contenders) {
+    const score = planner ? planner.forPositions(positions).expectedScore(actions) :
+      expectedNextPossibilities(possible, positions, actions, outcomes, INVESTIGATOR_ORDER, weights)
+    if (score > bestScore + 1e-9) continue
+    const pursuit = pursuitScore(possible, positions, weights)
+    if (score < bestScore - 1e-9) { bestScore = score; bestPursuit = Infinity; finalists = [] }
+    bestPursuit = Math.min(bestPursuit, pursuit)
+    finalists.push({ positions, pursuit })
+  }
   // Even a small approach improvement matters when a piece cannot act yet.
   // Randomize only equal pursuit scores after preserving the next-turn metric.
   return randomChoice(finalists.filter(plan => plan.pursuit <= bestPursuit + 1e-9), random)?.positions ?? state.investigatorPositions
