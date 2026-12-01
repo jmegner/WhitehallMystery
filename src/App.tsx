@@ -149,6 +149,7 @@ const INVESTIGATOR_MAYBE_CROSSING_SIZE = 15
 const HOVERED_INVESTIGATOR_MAYBE_CROSSING_SIZE = 24
 const QUADRANTS: Quadrant[] = ['NW', 'NE', 'SW', 'SE']
 const MOVE_TYPES: JackMoveType[] = ['normal', 'coach', 'alley', 'boat']
+const NORTH_DEPLOYMENT: Record<InvestigatorColor, string> = { yellow: 'JD', blue: 'JH', red: 'JC' }
 type PastPathRound = '1' | '2' | '3' | 'all'
 const INVESTIGATOR_COLORS: Record<InvestigatorColor, string> = {
   yellow: '#ffff00',
@@ -331,12 +332,14 @@ function GameBoard({
   const hoveredCircle = hover.target?.startsWith('location:') ? Number(hover.target.split(':')[1]) : null
   const hoveredCrossing = hover.target?.startsWith('crossing:') ? hover.target.split(':')[1]! : null
   const [suppressedInvestigatorHoverCrossing, setSuppressedInvestigatorHoverCrossing] = useState<string | null>(null)
-  const hoveredMaybeId = hover.moved && showPossible ? hoveredCircle : null
+  const latestDiscovery = state.reachedDiscoveries.at(-1)
+  const hoveredLatestDiscovery = hoveredCircle !== null && hoveredCircle === latestDiscovery
+  const hoveredMaybeId = hover.moved && showPossible && !hoveredLatestDiscovery ? hoveredCircle : null
   const hoveredJack = hover.target === `jack:${state.currentJack}`
-  const hoveredRouteTarget = state.stage === 'jackMove' && hoveredCircle !== state.currentJack &&
+  const hoveredRouteTarget = state.stage === 'jackMove' && !hoveredLatestDiscovery && hoveredCircle !== state.currentJack &&
     hoveredCircle !== null && !legalCircleIds.has(hoveredCircle) ? hoveredCircle : null
   const hoveredUnrestrictedRouteStart = hoveredCircle !== null &&
-    (state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' ||
+    (hoveredLatestDiscovery || state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' ||
       (state.stage === 'jackMove' && legalCircleIds.has(hoveredCircle))) ? hoveredCircle : null
   const hoveredOutcome = hoveredMaybeId === null ? undefined : possibleOutcomes.get(hoveredMaybeId)
   const peekAtJack = showJackPeek && isInspectorInteraction(state.stage)
@@ -348,11 +351,10 @@ function GameBoard({
     ? jackRouteTurnLabels(state, peekAtJack ? 'normal' : state.jackMoveSelection.type)
     : new Map<number, string>()
   const previewUnrestrictedDistances =
-    !suppressTurnIndicators &&
-    (state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' || state.stage === 'jackMove') &&
+    (hoveredLatestDiscovery || !suppressTurnIndicators) &&
     hoveredUnrestrictedRouteStart !== null
   const unrestrictedHoverTurnLabels = previewUnrestrictedDistances
-    ? state.stage === 'jackMove'
+    ? state.stage === 'jackMove' && !hoveredLatestDiscovery
       ? jackRouteTurnLabels(state, 'normal', hoveredUnrestrictedRouteStart)
       : unrestrictedJackStreetTurnLabels(hoveredUnrestrictedRouteStart)
     : new Map<number, string>()
@@ -658,11 +660,11 @@ function GameBoard({
         const legal = legalCircleIds.has(circle.id)
         const selectable = legal || (state.stage === 'jackDiscoverySetup' && circle.color === 'white')
         const radii = locationOutlines.get(circle.id)
-        const inferenceHoverTarget = showPossible && possibleOutcomes.has(circle.id)
+        const inferenceHoverTarget = showPossible && possibleOutcomes.has(circle.id) && circle.id !== latestDiscovery
         const routePreviewHoverTarget =
-          state.stage === 'jackMove' && state.currentJack !== circle.id && !legalCircleIds.has(circle.id)
+          state.stage === 'jackMove' && circle.id !== latestDiscovery && state.currentJack !== circle.id && !legalCircleIds.has(circle.id)
         const unrestrictedDistanceHoverTarget =
-          state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' || (state.stage === 'jackMove' && legal)
+          circle.id === latestDiscovery || state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' || (state.stage === 'jackMove' && legal)
         const selected = selectedJackDestinations.has(circle.id)
         return (
           <g key={`circle-target-${circle.id}`}>
@@ -1186,10 +1188,11 @@ interface HistoryControlsProps {
   onRandSide: () => void
   onRandDiscoveries?: (level: DiscoveryLevel) => void
   onTypicalDeployment?: () => void
+  onNorthDeployment?: () => void
   mailControls?: { canUndo: boolean; canRequestUndo?: boolean; canRedo: boolean; waiting: boolean }
 }
 
-function HistoryControls({ history, onUndo, onBigUndo, onRedo, onRedoAll, onRand, onRandSide, onRandDiscoveries, onTypicalDeployment, mailControls }: HistoryControlsProps) {
+function HistoryControls({ history, onUndo, onBigUndo, onRedo, onRedoAll, onRand, onRandSide, onRandDiscoveries, onTypicalDeployment, onNorthDeployment, mailControls }: HistoryControlsProps) {
   const mode = mailControls ? mailControls.canUndo || mailControls.canRequestUndo ? 'undo' : 'disabled' : undoMode(history)
   const selected = currentHistoryState(history).discoveryLocations
   const available = onRandDiscoveries ? availableDiscoveryLevels(selected) : new Set<DiscoveryLevel>()
@@ -1221,6 +1224,8 @@ function HistoryControls({ history, onUndo, onBigUndo, onRedo, onRedoAll, onRand
         onClick={() => onRandDiscoveries(level)}>Rand {level}</button>)}
       {onTypicalDeployment && <button type="button"
         title="Place all three investigators at the AI’s usual starting crossings" onClick={onTypicalDeployment}>Typical</button>}
+      {onNorthDeployment && <button type="button"
+        title="Deploy in the north: Yellow at JD, Blue at JH, Red at JC" onClick={onNorthDeployment}>North</button>}
     </div>
   )
 }
@@ -1259,9 +1264,10 @@ interface GameControlsProps extends ControlsProps {
   onUndoRoute: () => void
   onUndoSecondLocation: () => void
   onTypicalDeployment?: () => void
+  onNorthDeployment?: () => void
 }
 
-function GameControls({ state, dispatch, onUndoRoute, onUndoSecondLocation, onTypicalDeployment }: GameControlsProps) {
+function GameControls({ state, dispatch, onUndoRoute, onUndoSecondLocation, onTypicalDeployment, onNorthDeployment }: GameControlsProps) {
   const activeColor = activeInvestigatorColor(state)
 
   if (state.stage === 'jackDiscoverySetup') {
@@ -1303,6 +1309,8 @@ function GameControls({ state, dispatch, onUndoRoute, onUndoSecondLocation, onTy
         </p>
         {onTypicalDeployment && <button type="button" className="primary-button"
           title="Place all three investigators at the AI’s usual starting crossings" onClick={onTypicalDeployment}>Typical</button>}
+        {onNorthDeployment && <button type="button" className="primary-button"
+          title="Deploy in the north: Yellow at JD, Blue at JH, Red at JC" onClick={onNorthDeployment}>North</button>}
         <TargetButtons
           values={choices}
           label="Available deployment crossings"
@@ -1884,13 +1892,15 @@ function App({ gameId = 'local', local, mail, online, ai, onNewGame, onResumeGam
       if (online.requestUndo.canRequest) online.requestUndo.onRequest()
     } else applyHistoryCommand({ type: 'undo' })
   }
-  const handleTypicalDeployment = !replayTurn && !remote?.waiting && state.stage === 'investigatorSetup' &&
+  const canDeployPreset = !replayTurn && !remote?.waiting && state.stage === 'investigatorSetup' &&
     state.activeInvestigator === 0 && INVESTIGATOR_ORDER.every(color => state.investigatorPositions[color] === undefined)
-    ? () => {
-      const positions = planInvestigatorDeployment(state, () => 0)
-      applyHistoryCommands(INVESTIGATOR_ORDER.map(color => ({ type: 'apply' as const,
-        action: { type: 'placeInvestigator' as const, crossingId: positions[color]! } })), investigatorAuto)
-    } : undefined
+  const deployPreset = (preset: 'typical' | 'north') => {
+    const positions = preset === 'north' ? NORTH_DEPLOYMENT : planInvestigatorDeployment(state, () => 0)
+    applyHistoryCommands(INVESTIGATOR_ORDER.map(color => ({ type: 'apply' as const,
+      action: { type: 'placeInvestigator' as const, crossingId: positions[color]! } })), investigatorAuto)
+  }
+  const handleTypicalDeployment = canDeployPreset ? () => deployPreset('typical') : undefined
+  const handleNorthDeployment = canDeployPreset ? () => deployPreset('north') : undefined
   const handleRandDiscoveries = !replayTurn && !remote?.waiting && state.stage === 'jackDiscoverySetup' &&
     (!remote || remote.role === 'jack') ? (level: DiscoveryLevel) => {
       const completed = chooseDiscoveryCompletion(level, state.discoveryLocations)
@@ -2164,6 +2174,7 @@ function App({ gameId = 'local', local, mail, online, ai, onNewGame, onResumeGam
                 onRandSide={handleRandSide}
                 onRandDiscoveries={handleRandDiscoveries}
                 onTypicalDeployment={handleTypicalDeployment}
+                onNorthDeployment={handleNorthDeployment}
               />}
               {finished && !replayTurn && <button type="button" className="start-replay-button" title="Replay this finished game one side’s turn at a time" onClick={() => changeReplay(0)}>Start replay</button>}
               <label className="crossing-toggle" title="show crossing ids">
@@ -2385,6 +2396,7 @@ function App({ gameId = 'local', local, mail, online, ai, onNewGame, onResumeGam
               } : undefined}
               side={replayTurn?.side ?? remote?.role ?? playerViewForState(state) ?? 'investigators'}
               onTypicalDeployment={handleTypicalDeployment}
+              onNorthDeployment={handleNorthDeployment}
               canContinueFromMap={canContinueFromMap}
               sameDevice={!remote} crossViewUndo={!remote && undoMode(history) === 'cross-view'}
               onUndo={handleUndo} canUndo={remote ? online?.requestUndo ? online.requestUndo.canRequest
@@ -2501,6 +2513,7 @@ function App({ gameId = 'local', local, mail, online, ai, onNewGame, onResumeGam
             onUndoRoute={handleUndoRoute}
             onUndoSecondLocation={handleUndo}
             onTypicalDeployment={handleTypicalDeployment}
+            onNorthDeployment={handleNorthDeployment}
           />}
 
           <PublicHuntLog key={gameId} state={state} recap={recap} gameId={gameId} />

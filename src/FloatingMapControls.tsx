@@ -35,13 +35,14 @@ interface Props {
   endTurnLabel?: string
   canContinueFromMap: boolean
   onTypicalDeployment?: () => void
+  onNorthDeployment?: () => void
   possibleLocationCount?: number
   analysisToggles?: Partial<Record<(typeof ANALYSIS_TOGGLE_NAMES)[number], AnalysisToggle>>
   pastRoundControl?: ReactElement
   replay?: ReplayNavigationProps
 }
 
-export default function FloatingMapControls({ panel, gameId, state, side, dispatch, onUndo, canUndo, sameDevice, crossViewUndo, waiting, endTurnLabel, canContinueFromMap, onTypicalDeployment, possibleLocationCount, analysisToggles, pastRoundControl, replay }: Props) {
+export default function FloatingMapControls({ panel, gameId, state, side, dispatch, onUndo, canUndo, sameDevice, crossViewUndo, waiting, endTurnLabel, canContinueFromMap, onTypicalDeployment, onNorthDeployment, possibleLocationCount, analysisToggles, pastRoundControl, replay }: Props) {
   const zoomRegion = boardZoomRegion(state)
   const reviewingSameDeviceTurn = sameDevice && state.stage === 'investigatorTurnResult'
   const viewport = useBoardPanelViewport(panel, !!replay || !!zoomRegion || !!pastRoundControl || reviewingSameDeviceTurn)
@@ -100,8 +101,12 @@ export default function FloatingMapControls({ panel, gameId, state, side, dispat
         title="Confirm the selected move" onClick={() => dispatch({ type: 'confirmJackMove' })}>Submit</button>
     </>
   } else if (stage === 'investigatorSetup' && onTypicalDeployment) {
-    controls = <button type="button" className="primary-button"
-      title="Place all three investigators at the AI’s usual starting crossings" onClick={onTypicalDeployment}>Typical</button>
+    controls = <>
+      <button type="button" className="primary-button"
+        title="Place all three investigators at the AI’s usual starting crossings" onClick={onTypicalDeployment}>Typical</button>
+      {onNorthDeployment && <button type="button" className="primary-button"
+        title="Deploy in the north: Yellow at JD, Blue at JH, Red at JC" onClick={onNorthDeployment}>North</button>}
+    </>
   } else if (stage === 'investigatorAction') {
     const mode = state.inspectorActionMode === 'arrest' ? 'Arrest' : 'Search'
     controls = state.checkedThisAction.length === 0 && <button type="button" className={mode === 'Arrest' ? 'danger-button' : 'secondary-button'}
@@ -156,7 +161,12 @@ export default function FloatingMapControls({ panel, gameId, state, side, dispat
     {analysisToggles && <div className="floating-analysis-controls" role="group" aria-label="Floating analysis controls">
       {ANALYSIS_TOGGLE_NAMES.filter(name => !waiting || name === 'future').map(renderAnalysisToggle)}
     </div>}
-    {pastRoundControl}
+    {pastRoundControl && <>
+      {state.result && <output className="floating-game-result" aria-label="Game winner">
+        {state.result.winner === 'jack' ? 'Jack wins' : 'Investigators win'}
+      </output>}
+      {pastRoundControl}
+    </>}
   </div>
   {hasBottomControls && <div className="floating-map-controls" data-investigator={investigator} role="group" aria-label="Floating map controls"
     style={{ left: viewport.left, top: viewport.bottom, width: viewport.width,

@@ -372,7 +372,7 @@ test('Jack can preview investigator knowledge for the selected movement type', a
 
   const streetCount = await page.locator('.possible-marker').count()
   expect(streetCount).toBeGreaterThan(0)
-  await expect(page.locator('.possible-marker').first()).toHaveCSS('stroke', 'rgb(122, 60, 175)')
+  await expect(page.locator('.possible-marker').first()).toHaveCSS('stroke', 'rgb(176, 64, 255)')
   await expect(page.locator('.possible-marker').first()).toHaveCSS('stroke-width', '3px')
   await expect(page.locator('.possible-certainty-marker').first()).toHaveCSS('stroke', 'rgb(255, 0, 255)')
   await expect(page.locator('.possible-certainty-marker').first()).toHaveCSS('stroke-width', '3px')
@@ -1198,7 +1198,7 @@ test('keeps the mobile layout within the viewport', async ({ page }) => {
   const newPossibleLegend = page.locator('.legend-dot.new-possible')
   await expect(newPossibleLegend).toHaveCSS('border-color', 'rgb(255, 3, 167)')
   expect(await newPossibleLegend.evaluate((element) => getComputedStyle(element, '::after').borderColor)).toBe(
-    'rgb(122, 60, 175)',
+    'rgb(176, 64, 255)',
   )
   await expect(page.locator('.crossing-id-label')).toHaveCount(0)
   await page.getByLabel('xings').check()
@@ -1521,7 +1521,7 @@ test('previews positive and negative search outcomes for Jack maybes', async ({ 
   expect(certaintyPresentation).toEqual({
     pinkRadius: '17.5',
     purpleRadius: '17.5',
-    purpleStroke: 'rgb(122, 60, 175)',
+    purpleStroke: 'rgb(176, 64, 255)',
     purpleDashes: '3px, 3px',
   })
 

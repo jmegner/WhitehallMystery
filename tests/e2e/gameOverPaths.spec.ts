@@ -92,6 +92,7 @@ test('the floating round dropdown mirrors the toolbar while the finished board f
   const toolbarRound = page.locator('.board-toolbar').getByRole('combobox', { name: 'round', exact: true })
   const topbar = page.locator('.floating-map-topbar')
   const floatingRound = topbar.getByRole('combobox', { name: 'round', exact: true })
+  const winner = topbar.getByRole('status', { name: 'Game winner', exact: true })
   const centerBoard = () => page.locator('.board-frame').evaluate(board =>
     board.scrollIntoView({ block: 'center', behavior: 'instant' }))
 
@@ -102,6 +103,12 @@ test('the floating round dropdown mirrors the toolbar while the finished board f
   await expect(topbar).toHaveCSS('position', 'fixed')
   await expect(floatingRound).toBeInViewport()
   await expect(floatingRound).toHaveValue('2')
+  await expect(winner).toHaveText('Investigators win')
+  const winnerBox = (await winner.boundingBox())!
+  const roundBox = (await topbar.locator('.past-round-select').boundingBox())!
+  expect(winnerBox.x + winnerBox.width).toBeLessThanOrEqual(roundBox.x)
+  expect(Math.abs(winnerBox.height - roundBox.height)).toBeLessThan(1)
+  await expect(winner).toHaveCSS('font-size', await floatingRound.evaluate(element => getComputedStyle(element).fontSize))
   await floatingRound.selectOption('1')
   await expect(toolbarRound).toHaveValue('1')
   await expect(page.locator('.past-path-line')).toHaveCount(4)
@@ -112,16 +119,20 @@ test('the floating round dropdown mirrors the toolbar while the finished board f
   await expect(floatingRound).toHaveValue('1')
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect(floatingRound).toHaveCount(0)
+  await expect(winner).toHaveCount(0)
   await expect(toolbarRound).toHaveValue('1')
 })
 
 test.describe('finished game on touch devices', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 
-  test('floats the round selector in the unzoomed overview', async ({ page, browserName }) => {
+  test.beforeEach(async ({ page, browserName }) => {
     if (browserName === 'firefox') await page.addInitScript(() => {
       Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 })
     })
+  })
+
+  test('floats the round selector in the unzoomed overview', async ({ page }) => {
     await restore(page, finishedHistory())
     await page.goto('/')
     const floatingRound = page.locator('.floating-map-topbar').getByRole('combobox', { name: 'round', exact: true })
@@ -135,6 +146,21 @@ test.describe('finished game on touch devices', () => {
     await page.getByRole('checkbox', { name: 'past', exact: true }).check()
     await expect(page.locator('.past-path-line')).toHaveCount(2)
     await expect(page.locator('.past-path-line[data-round="2"]')).toHaveCount(2)
+  })
+
+  test('shows Jack’s win beside the floating rounds on a narrow screen', async ({ page }) => {
+    const history = finishedHistory()
+    const final = history.entries.at(-1)!.state
+    await restore(page, { ...history, entries: history.entries.map((entry, index) => index === history.cursor
+      ? { ...entry, state: { ...final, result: { winner: 'jack', reason: 'Jack escaped.' } } } : entry) })
+    await page.setViewportSize({ width: 320, height: 700 })
+    await page.goto('/')
+    const topbar = page.locator('.floating-map-topbar')
+    const winner = topbar.getByRole('status', { name: 'Game winner', exact: true })
+    await expect(winner).toHaveText('Jack wins')
+    await expect(winner).toBeInViewport()
+    await expect(topbar.getByRole('combobox', { name: 'round', exact: true })).toBeInViewport()
+    await reviewScreenshot(page, { path: test.info().outputPath('winner-mobile.png') })
   })
 })
 

@@ -123,6 +123,29 @@ test('the entire map suppresses native context menus even when a hold misses eve
   expect(await cursor(page)).toBe(0)
 })
 
+for (const stage of ['jackMove', 'investigatorAction'] as const) {
+  test(`the latest discovery previews Street distances instead of clue outcomes during ${stage}`, async ({ page }) => {
+    await restore(page, { ...investigatorState(stage), round: 2, reachedDiscoveries: [33, 54] })
+    const latest = page.locator('[data-board-hover="location:54"]')
+    await latest.hover()
+    await expect(page.locator('.route-turn-count')).toHaveCount(188)
+    await expect(page.locator('.route-turn-count[aria-label^="Location 36:"]')).toHaveText('1')
+    await expect(page.locator('.possible-outcome-marker, .route-preview-line')).toHaveCount(0)
+    await page.locator('[data-board-hover="location:33"]').hover()
+    if (stage === 'investigatorAction') {
+      await expect(page.locator('.route-turn-count')).toHaveCount(0)
+      await expect(page.locator('.possible-outcome-marker').first()).toBeVisible()
+      await page.getByRole('checkbox', { name: /^maybes/ }).uncheck()
+      await latest.hover()
+      await expect(page.locator('.route-turn-count')).toHaveCount(188)
+      await expect(page.locator('.jack-marker')).toHaveCount(0)
+    } else {
+      await expect(page.locator('.route-preview-line').first()).toBeVisible()
+    }
+    expect(await cursor(page)).toBe(0)
+  })
+}
+
 test.describe('touch long-press', () => {
   test.use({ hasTouch: true })
   test.skip(({ browserName }) => browserName !== 'chromium', 'Native touch gestures use Chromium CDP.')
@@ -156,6 +179,18 @@ test.describe('touch long-press', () => {
     await expect.poll(() => cursor(page)).toBe(0)
     await page.getByLabel('Location 33, selectable', { exact: true }).tap()
     await expect.poll(() => cursor(page)).toBe(1)
+  })
+
+  test('the latest discovery pins Street distances without clue outcomes or an action', async ({ page }) => {
+    await restore(page, { ...investigatorState(), round: 2, reachedDiscoveries: [33, 54] })
+    const touch = await touchInput(page)
+    await touch.hold(page.locator('[data-board-hover="location:54"]'), page.locator('.route-turn-count'))
+    await expect(page.locator('.route-turn-count')).toHaveCount(188)
+    await expect(page.locator('.route-turn-count[aria-label^="Location 36:"]')).toHaveText('1')
+    await expect(page.locator('.possible-outcome-marker')).toHaveCount(0)
+    await touch.hold(page.getByLabel('Location 36, selectable', { exact: true }), page.locator('.possible-outcome-marker'))
+    await expect(page.locator('.route-turn-count')).toHaveCount(0)
+    expect(await cursor(page)).toBe(0)
   })
 
   test('investigator crossings preview future routes and legal moves without moving or staying', async ({ page }) => {

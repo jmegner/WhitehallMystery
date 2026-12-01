@@ -52,7 +52,7 @@ async function expectAlleyStyles(page: Page, knownVisit = false) {
   await expect(definite.locator('.possible-certainty-marker')).toHaveCount(0)
   await expect(marker(page, 60).locator('..').locator('.possible-certainty-marker')).toHaveCount(knownVisit ? 0 : 1)
   await expect(marker(page, 44)).not.toHaveAttribute('data-alley-need')
-  await expect(marker(page, 44)).toHaveCSS('stroke', 'rgb(122, 60, 175)')
+  await expect(marker(page, 44)).toHaveCSS('stroke', 'rgb(176, 64, 255)')
   await expect(page.getByText('Could need Alley', { exact: true })).toBeVisible()
   await expect(page.getByText('Definitely needs Alley', { exact: true })).toBeVisible()
   await expect(page.locator('.legend-alley .alley-definite-gray-marker')).toHaveCSS('stroke', 'rgb(208, 208, 208)')
