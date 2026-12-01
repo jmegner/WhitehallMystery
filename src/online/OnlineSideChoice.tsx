@@ -3,6 +3,7 @@ import type { PlayerView } from '../game/history'
 import { mailTimestamp } from '../game/byMail'
 import { onlineInviteUrl, readOnlineGame, resolveOnlineSide, type OnlineSession } from './onlineSession'
 import type { InvitationCopyStatus } from './invitationClipboard'
+import OnlineLinkQr from './OnlineLinkQr'
 
 export default function OnlineSideChoice({ session, name, createdAt, invitationCopyStatus, onProgress, onResolved, onNewGame, onResumeGame, onLeaveNewGame }: {
   session: OnlineSession
@@ -78,7 +79,9 @@ export default function OnlineSideChoice({ session, name, createdAt, invitationC
       <p>Your opponent can choose Jack or Investigators. You will play the other side.</p>
       <label htmlFor="online-side-invitation">Online side-choice invitation</label>
       <textarea id="online-side-invitation" readOnly value={invitation} rows={2} onFocus={event => event.target.select()} />
-      <button type="button" title="Copy the invitation that lets your opponent choose their side" onClick={() => void copy()}>Copy invitation link</button>
+      <OnlineLinkQr url={invitation} kind="invitation">
+        <button type="button" title="Copy the invitation that lets your opponent choose their side" onClick={() => void copy()}>Copy invitation link</button>
+      </OnlineLinkQr>
       <p role="status">{copyFeedback || automaticCopy}</p>
     </> : <>
       <p>Choose Jack or control all three investigators. Your opponent will play the other side.</p>

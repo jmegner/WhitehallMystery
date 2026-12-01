@@ -3,6 +3,7 @@ import { reviewScreenshot } from './reviewScreenshot'
 import type { OnlineSession } from '../../src/online/onlineSession'
 import type { OnlineSnapshot } from '../../src/game/onlineProtocol'
 import { observeInvitationClipboard } from './invitationClipboard'
+import { decodeOnlineQr } from './onlineQr'
 
 // These multi-client workflows include several reloads and a cold dev-server
 // startup. Individual UI assertions still use their normal five-second limit.
@@ -291,10 +292,13 @@ for (const creatorRole of ['jack', 'investigators'] as const) {
       await expect(invitationBox).toBeVisible()
       const invitation = await invitationBox.inputValue()
       expect(new URL(invitation).hash).not.toContain(creatorSession.token)
+      await invited.getByRole('button', { name: 'Show invitation QR code', exact: true }).click()
+      expect(await decodeOnlineQr(invited, 'Online invitation QR code')).toBe(invitation)
       await invited.getByRole('button', { name: 'Copy invitation link', exact: true }).click()
       expect(await invited.evaluate(() => navigator.clipboard.readText())).toBe(invitation)
       await invited.reload()
       await expect(invitationBox).toHaveValue(invitation)
+      expect(await decodeOnlineQr(invited, 'Online invitation QR code')).toBe(invitation)
       await invited.setViewportSize({ width: 390, height: 844 })
       expect(await invited.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await reviewScreenshot(invited.getByLabel('Online game'), { path: `test-results/online-rejoin-${creatorRole}.png` })

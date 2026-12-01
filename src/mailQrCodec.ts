@@ -1,14 +1,5 @@
-import { prepareZXingModule, readBarcodes, writeBarcode } from 'zxing-wasm/full'
-import wasmUrl from 'zxing-wasm/full/zxing_full.wasm?url'
-import { mailQrBytes, mailTextFromQr, mailUrl } from './game/byMail'
-
-prepareZXingModule({ overrides: { locateFile: (path: string, prefix: string) => path.endsWith('.wasm') ? wasmUrl : prefix + path } })
-
-export async function createMailQr(text: string, binary: boolean) {
-  const result = await writeBarcode(binary ? mailQrBytes(text) : mailUrl(text), { format: 'QRCode', options: 'ecLevel=L', scale: 6 })
-  if (result.error || !result.svg) throw new Error('This game is too large for a single QR code. Use Copy text or Copy link.')
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(result.svg)}`
-}
+import { readBarcodes } from './qrCodec'
+import { mailTextFromQr } from './game/byMail'
 
 export async function readMailQr(input: ImageData): Promise<string | null> {
   const results = await readBarcodes(input, { formats: ['QRCode'], tryHarder: true, tryInvert: true })

@@ -7,6 +7,7 @@ import { OnlineSessionHttpError, OnlineSessionStore, inviteOnlineRejoin, inviteO
 import { opponentRole, type OnlineSeats } from '../game/onlineSeats'
 import TurnAlerts from './TurnAlerts'
 import OnlineUndoPanel from './OnlineUndoPanel'
+import OnlineLinkQr from './OnlineLinkQr'
 import type { InvitationCopyStatus } from './invitationClipboard'
 import { onlineUndoTarget } from '../game/onlineUndo'
 import { SECRET_INFO_UNDO_WARNING, undoIncludesSecretInfo } from '../game/undoWarning'
@@ -159,7 +160,9 @@ export default function OnlineGame({ session, invitationCopyStatus, onChooseNewG
         <p>This link is that player’s private game credential. Send it only to that player.</p>
         {invitation ? <>
           <textarea aria-label={opponent === 'jack' ? 'Online Jack invitation' : 'Online investigator invitation'} readOnly value={invitation} rows={2} onFocus={event => event.target.select()} />
-          <button type="button" onClick={() => void copyInvitation()}>Copy invitation link</button>
+          <OnlineLinkQr url={invitation} kind="invitation">
+            <button type="button" title="Copy the private invitation link for your opponent" onClick={() => void copyInvitation()}>Copy invitation link</button>
+          </OnlineLinkQr>
         </> : <p>{opponentLeft ? 'Create an invitation for a replacement player.' : 'If your opponent lost access, create a rejoin invitation. Their old link will stop working and any connected session will be disconnected. The game and undo history will be kept.'}</p>}
         {(opponentLeft || !invitation) && <button type="button" disabled={!connected || inviting || online.pendingRequestId !== null || !seat} onClick={() => void createInvitation()}>
           {inviting ? 'Creating invitation…' : inviteRequest ? 'Retry creating invitation' : opponentLeft ? invitation ? 'Replace invitation link' : 'Create replacement invitation' : 'Create rejoin invitation'}
@@ -174,7 +177,9 @@ export default function OnlineGame({ session, invitationCopyStatus, onChooseNewG
         <summary title="Get a link to continue playing your side on another device">Resume as {session.role === 'jack' ? 'Jack' : 'Investigators'} on another device</summary>
         <p>This private link gives access to your side of this game. Open it on your other device to continue playing. The previous device will disconnect.</p>
         <textarea aria-label="Online same-side resume link" readOnly value={onlineResumeUrl(session)} rows={2} onFocus={event => event.target.select()} />
-        <button type="button" title="Copy a link to resume this game on another device as the same side" onClick={() => void copyResumeLink()}>Copy same-side link</button>
+        <OnlineLinkQr url={onlineResumeUrl(session)} kind="resume">
+          <button type="button" title="Copy a link to resume this game on another device as the same side" onClick={() => void copyResumeLink()}>Copy same-side link</button>
+        </OnlineLinkQr>
         {resumeCopyFeedback && <p role="status">{resumeCopyFeedback}</p>}
       </details>
       <p role="status">{online.error || copyFeedback || automaticCopyFeedback}</p>

@@ -1,26 +1,12 @@
 import { Component, createRef, useState, type ReactNode } from 'react'
+import { mailQrBytes, mailUrl } from './game/byMail'
+import QrImage from './QrImage'
 import './MailQr.css'
 
 function stored(key: string) { try { return localStorage.getItem(key) } catch { return null } }
 function remember(key: string, value: string) { try { localStorage.setItem(key, value) } catch { /* Private browsing. */ } }
 const expandedKey = 'whitehall-mystery.mail-qr-expanded'
 const formatKey = 'whitehall-mystery.mail-qr-format'
-
-class QrImage extends Component<{ text: string; binary: boolean }, { src: string; error: string }> {
-  state = { src: '', error: '' }
-  active = false
-  componentDidMount() {
-    this.active = true
-    void import('./mailQrCodec').then(qr => qr.createMailQr(this.props.text, this.props.binary)).then(src => {
-      if (this.active) this.setState({ src })
-    }).catch(error => { if (this.active) this.setState({ error: String(error.message ?? error) }) })
-  }
-  componentWillUnmount() { this.active = false }
-  render() {
-    return this.state.src ? <img className="mail-qr-image" src={this.state.src} alt="Game QR code" />
-      : <p role="status">{this.state.error || 'Generating QR code…'}</p>
-  }
-}
 
 export function MailQrShare({ text, children, feedback }: { text: string; children: ReactNode; feedback?: ReactNode }) {
   const [expanded, setExpanded] = useState(() => stored(expandedKey) === 'true')
@@ -34,7 +20,7 @@ export function MailQrShare({ text, children, feedback }: { text: string; childr
         setBinary(value === 'binary'); remember(formatKey, value)
       }}><option value="link">App link</option><option value="binary">Compact binary game state</option></select></label>
       <p>{binary ? 'Smaller code. Your partner must scan it inside By Mail.' : 'Your partner can scan with their camera app to open the game, or scan inside By Mail.'}</p>
-      <QrImage key={`${binary}:${text}`} text={text} binary={binary} />
+      <QrImage key={`${binary}:${text}`} value={binary ? mailQrBytes(text) : mailUrl(text)} alt="Game QR code" />
     </>}
   </section>
 }
