@@ -372,9 +372,9 @@ test('Jack can preview investigator knowledge for the selected movement type', a
 
   const streetCount = await page.locator('.possible-marker').count()
   expect(streetCount).toBeGreaterThan(0)
-  await expect(page.locator('.possible-marker').first()).toHaveCSS('stroke', 'rgb(176, 64, 255)')
+  await expect(page.locator('.possible-marker').first()).toHaveCSS('stroke', 'rgb(255, 0, 255)')
   await expect(page.locator('.possible-marker').first()).toHaveCSS('stroke-width', '3px')
-  await expect(page.locator('.possible-certainty-marker').first()).toHaveCSS('stroke', 'rgb(255, 0, 255)')
+  await expect(page.locator('.possible-certainty-marker').first()).toHaveCSS('stroke', 'rgb(176, 64, 255)')
   await expect(page.locator('.possible-certainty-marker').first()).toHaveCSS('stroke-width', '3px')
   const projectedOutcomeCount = page.locator('.possible-outcome-count').first()
   await expect(projectedOutcomeCount).toHaveText(/\d+\/\d+/)
@@ -1195,10 +1195,12 @@ test('keeps the mobile layout within the viewport', async ({ page }) => {
   await expect(page.locator('.game-board')).toBeVisible()
   await expect(page.getByRole('button', { name: /zoom/i })).toHaveCount(0)
   await expect(page.getByText('New possible Jack location', { exact: true })).toBeVisible()
+  await expect(page.locator('.legend-dot.possible')).toHaveCSS('border-color', 'rgb(255, 3, 167)')
+  await expect(page.locator('.legend-dot.possible')).toHaveCSS('border-style', 'dashed')
   const newPossibleLegend = page.locator('.legend-dot.new-possible')
-  await expect(newPossibleLegend).toHaveCSS('border-color', 'rgb(255, 3, 167)')
+  await expect(newPossibleLegend).toHaveCSS('border-color', 'rgb(176, 64, 255)')
   expect(await newPossibleLegend.evaluate((element) => getComputedStyle(element, '::after').borderColor)).toBe(
-    'rgb(176, 64, 255)',
+    'rgb(255, 3, 167)',
   )
   await expect(page.locator('.crossing-id-label')).toHaveCount(0)
   await page.getByLabel('xings').check()
@@ -1506,23 +1508,26 @@ test('previews positive and negative search outcomes for Jack maybes', async ({ 
   await expect(outcomeCount.locator('.outcome-count-no')).toHaveCSS('fill', 'rgb(36, 92, 138)')
   await expect(outcomeCount.locator('.outcome-count-yes')).toHaveCSS('fill', 'rgb(255, 3, 167)')
   await expect(page.locator('.possible-marker').first()).toBeVisible()
+  const ordinaryMarker = page.locator('.possible-marker[data-location-id="13"]')
+  await expect(ordinaryMarker).toHaveCSS('stroke', 'rgb(255, 3, 167)')
+  await expect(ordinaryMarker).toHaveCSS('stroke-dasharray', '3px, 3px')
   const certaintyMarker = page.locator('.possible-certainty-marker').first()
-  await expect(certaintyMarker).toHaveCSS('stroke', 'rgb(255, 3, 167)')
+  await expect(certaintyMarker).toHaveCSS('stroke', 'rgb(176, 64, 255)')
   await expect(certaintyMarker).toHaveCSS('stroke-width', '3px')
-  const certaintyPresentation = await certaintyMarker.evaluate((pinkRing) => {
-    const purpleRing = pinkRing.nextElementSibling
+  const certaintyPresentation = await certaintyMarker.evaluate((solidRing) => {
+    const dashedRing = solidRing.nextElementSibling
     return {
-      pinkRadius: pinkRing.getAttribute('r'),
-      purpleRadius: purpleRing?.getAttribute('r'),
-      purpleStroke: purpleRing ? getComputedStyle(purpleRing).stroke : null,
-      purpleDashes: purpleRing ? getComputedStyle(purpleRing).strokeDasharray : null,
+      solidRadius: solidRing.getAttribute('r'),
+      dashedRadius: dashedRing?.getAttribute('r'),
+      dashedStroke: dashedRing ? getComputedStyle(dashedRing).stroke : null,
+      dashes: dashedRing ? getComputedStyle(dashedRing).strokeDasharray : null,
     }
   })
   expect(certaintyPresentation).toEqual({
-    pinkRadius: '17.5',
-    purpleRadius: '17.5',
-    purpleStroke: 'rgb(176, 64, 255)',
-    purpleDashes: '3px, 3px',
+    solidRadius: '17.5',
+    dashedRadius: '17.5',
+    dashedStroke: 'rgb(255, 3, 167)',
+    dashes: '3px, 3px',
   })
 
   await page.getByLabel('Location 13', { exact: true }).hover()

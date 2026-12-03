@@ -9,6 +9,7 @@
   --coach-reachable-gap: #149cff;
   --alley-need-blue: #00bfff;
   --alley-need-gray: #d0d0d0;
+  --possible-location-pink: #ff03a7;
   --possible-location-purple: #b040ff;
   --panel-shadow: 0 20px 60px rgb(0 0 0 / 28%);
 }
@@ -875,15 +876,15 @@ button:disabled {
 }
 
 .possible-marker {
-  fill: rgb(99 46 145 / 2%);
-  stroke: var(--possible-location-purple);
+  fill: rgb(255 3 167 / 2%);
+  stroke: var(--possible-location-pink);
   stroke-width: 3;
   stroke-dasharray: 3 3;
 }
 
 .possible-certainty-marker {
   fill: none;
-  stroke: #ff03a7;
+  stroke: var(--possible-location-purple);
   stroke-width: 3;
 }
 
@@ -926,7 +927,7 @@ button:disabled {
   stroke-width: 3;
 }
 
-.game-board.investigator-knowledge-preview .possible-certainty-marker,
+.game-board.investigator-knowledge-preview .possible-marker:not([data-alley-need]),
 .game-board.investigator-knowledge-preview .possible-outcome-yes {
   stroke: #ff00ff;
 }
@@ -1137,8 +1138,9 @@ button:disabled {
 }
 
 .legend-dot.possible {
-  background: rgb(99 46 145 / 28%);
-  border-color: var(--possible-location-purple);
+  background: rgb(255 3 167 / 28%);
+  border-color: var(--possible-location-pink);
+  border-style: dashed;
 }
 
 .legend-dot.alley-could {
@@ -1160,14 +1162,14 @@ button:disabled {
 .legend-dot.new-possible {
   position: relative;
   background: rgb(99 46 145 / 28%);
-  border-color: #ff03a7;
+  border-color: var(--possible-location-purple);
 }
 
 .legend-dot.new-possible::after {
   content: '';
   position: absolute;
   inset: -2px;
-  border: 2px dashed var(--possible-location-purple);
+  border: 2px dashed var(--possible-location-pink);
   border-radius: 50%;
 }
 

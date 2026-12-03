@@ -23,8 +23,8 @@ After an Alley move, maybes outlines use bright blue for locations that could
 need Alley from at least one possible pre-move origin. Alternating blue/gray
 dashes mean no pre-move origin could reach that location by a legal Street move.
 The comparison uses investigator blockers when Jack moved. Could-need outlines
-preserve the existing pink new-location marking; definite outlines use only blue
-and gray, with no pink. These annotations also appear in Jack's
+preserve the purple new-location marking; definite outlines use only blue
+and gray, with no purple. These annotations also appear in Jack's
 Alley preview; they do not carry into the next-Street projection. Sprint filters
 shown endpoints without treating its preferred prior routes as certain.
 

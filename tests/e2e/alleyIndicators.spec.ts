@@ -37,7 +37,7 @@ async function restore(page: Page, state: GameState, mode = 'same-device') {
 
 const marker = (page: Page, id: number) => page.locator(`.possible-marker[data-location-id="${id}"]`)
 
-async function expectAlleyStyles(page: Page, knownVisit = false) {
+async function expectAlleyStyles(page: Page, knownVisit = false, jackPreview = false) {
   await page.mouse.move(0, 0)
   await expect(marker(page, 60)).toHaveAttribute('data-alley-need', 'could')
   await expect(marker(page, 60)).toHaveCSS('stroke', 'rgb(0, 191, 255)')
@@ -52,7 +52,7 @@ async function expectAlleyStyles(page: Page, knownVisit = false) {
   await expect(definite.locator('.possible-certainty-marker')).toHaveCount(0)
   await expect(marker(page, 60).locator('..').locator('.possible-certainty-marker')).toHaveCount(knownVisit ? 0 : 1)
   await expect(marker(page, 44)).not.toHaveAttribute('data-alley-need')
-  await expect(marker(page, 44)).toHaveCSS('stroke', 'rgb(176, 64, 255)')
+  await expect(marker(page, 44)).toHaveCSS('stroke', jackPreview ? 'rgb(255, 0, 255)' : 'rgb(255, 3, 167)')
   await expect(page.getByText('Could need Alley', { exact: true })).toBeVisible()
   await expect(page.getByText('Definitely needs Alley', { exact: true })).toBeVisible()
   await expect(page.locator('.legend-alley .alley-definite-gray-marker')).toHaveCSS('stroke', 'rgb(208, 208, 208)')
@@ -62,11 +62,11 @@ async function expectAlleyStyles(page: Page, knownVisit = false) {
 }
 
 for (const mode of ['same-device', 'versus-ai']) {
-  test(`definite Alley indicators have no pink while could-need indicators preserve pink in ${mode}`, async ({ page }) => {
+  test(`definite Alley indicators have no purple while could-need indicators preserve purple in ${mode}`, async ({ page }) => {
     await restore(page, afterAlley(), mode)
     await expectAlleyStyles(page)
-    const pink = marker(page, 60).locator('..').locator('.possible-certainty-marker')
-    await expect(pink).toHaveCSS('stroke', 'rgb(255, 3, 167)')
+    const purple = marker(page, 60).locator('..').locator('.possible-certainty-marker')
+    await expect(purple).toHaveCSS('stroke', 'rgb(176, 64, 255)')
     if (mode === 'same-device') {
       const next = page.getByRole('checkbox', { name: 'next', exact: true })
       await next.check()
@@ -87,7 +87,7 @@ for (const mode of ['same-device', 'versus-ai']) {
   })
 }
 
-test('an Alley destination visited earlier keeps its old-location pink absence', async ({ page }) => {
+test('an Alley destination visited earlier keeps its old-location purple absence', async ({ page }) => {
   await restore(page, afterAlley(true))
   await expectAlleyStyles(page, true)
   await reviewScreenshot(page.locator('.game-board'), { path: test.info().outputPath('older-alley-indicators.png') })
@@ -99,8 +99,8 @@ test('Jack previews Alley necessity using public possibilities, and clears it fo
   await restore(page, { ...state, stage: 'jackMove', currentJack: 43, moveSlot: 1, roundTrail: [24, 43], publicRound: before })
   await expect(page.locator('.possible-marker[data-alley-need]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Alley (2)', exact: true }).click()
-  await expectAlleyStyles(page)
-  await expect(marker(page, 60).locator('..').locator('.possible-certainty-marker')).toHaveCSS('stroke', 'rgb(255, 0, 255)')
+  await expectAlleyStyles(page, false, true)
+  await expect(marker(page, 60).locator('..').locator('.possible-certainty-marker')).toHaveCSS('stroke', 'rgb(176, 64, 255)')
   await page.getByRole('button', { name: 'Street', exact: true }).click()
   await expect(page.locator('.possible-marker[data-alley-need]')).toHaveCount(0)
 })
