@@ -332,8 +332,9 @@ function GameBoard({
   const hoveredCircle = hover.target?.startsWith('location:') ? Number(hover.target.split(':')[1]) : null
   const hoveredCrossing = hover.target?.startsWith('crossing:') ? hover.target.split(':')[1]! : null
   const [suppressedInvestigatorHoverCrossing, setSuppressedInvestigatorHoverCrossing] = useState<string | null>(null)
-  const latestDiscovery = state.reachedDiscoveries.at(-1)
-  const hoveredLatestDiscovery = hoveredCircle !== null && hoveredCircle === latestDiscovery
+  const privateJackView = showPrivateJackView || isPrivateJackView(state.stage)
+  const latestJackDiscovery = privateJackView ? state.reachedDiscoveries.at(-1) : undefined
+  const hoveredLatestDiscovery = hoveredCircle !== null && hoveredCircle === latestJackDiscovery
   const hoveredMaybeId = hover.moved && showPossible && !hoveredLatestDiscovery ? hoveredCircle : null
   const hoveredJack = hover.target === `jack:${state.currentJack}`
   const hoveredRouteTarget = state.stage === 'jackMove' && !hoveredLatestDiscovery && hoveredCircle !== state.currentJack &&
@@ -363,7 +364,6 @@ function GameBoard({
     : hoveredJack && canPreviewJackDistances
       ? jackHoverTurnLabels
       : routePreview.turnLabels
-  const privateJackView = showPrivateJackView || isPrivateJackView(state.stage)
   const showJack = !!replayTurn || privateJackView || state.stage === 'gameOver' || peekAtJack
   const selectedJackDestinations = new Set(showJack ? state.jackMoveSelection.path : [])
   const activeInvestigatorStartId = !replayTurn && !suppressTurnIndicators && isInspectorInteraction(state.stage)
@@ -660,11 +660,11 @@ function GameBoard({
         const legal = legalCircleIds.has(circle.id)
         const selectable = legal || (state.stage === 'jackDiscoverySetup' && circle.color === 'white')
         const radii = locationOutlines.get(circle.id)
-        const inferenceHoverTarget = showPossible && possibleOutcomes.has(circle.id) && circle.id !== latestDiscovery
+        const inferenceHoverTarget = showPossible && possibleOutcomes.has(circle.id) && circle.id !== latestJackDiscovery
         const routePreviewHoverTarget =
-          state.stage === 'jackMove' && circle.id !== latestDiscovery && state.currentJack !== circle.id && !legalCircleIds.has(circle.id)
+          state.stage === 'jackMove' && circle.id !== latestJackDiscovery && state.currentJack !== circle.id && !legalCircleIds.has(circle.id)
         const unrestrictedDistanceHoverTarget =
-          circle.id === latestDiscovery || state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' || (state.stage === 'jackMove' && legal)
+          circle.id === latestJackDiscovery || state.stage === 'jackDiscoverySetup' || state.stage === 'jackChooseStart' || (state.stage === 'jackMove' && legal)
         const selected = selectedJackDestinations.has(circle.id)
         return (
           <g key={`circle-target-${circle.id}`}>

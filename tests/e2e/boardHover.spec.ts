@@ -45,7 +45,7 @@ test('Coach choices cannot leave stale distances when their hover role changes',
   await expect(page.locator('.route-preview-line')).toHaveCount(0)
 })
 
-test('hover previews clear on blur and follow the public discovery beneath a disappearing piece', async ({ page }) => {
+test('Jack’s hover preview clears on blur and when the board switches to the investigators', async ({ page }) => {
   await restoreJack(page)
   await page.locator('.jack-marker').hover()
   expect(await page.locator('.route-turn-count').count()).toBeGreaterThan(0)
@@ -59,8 +59,8 @@ test('hover previews clear on blur and follow the public discovery beneath a dis
   await page.getByRole('button', { name: 'Record move privately' }).evaluate((button: HTMLButtonElement) => button.click())
   await expect(page.getByRole('heading', { name: 'Yellow Investigator: Move' })).toBeVisible()
   await expect(page.locator('.jack-marker')).toHaveCount(0)
-  // Jack leaves the public round start under the stationary pointer. Its
-  // distance preview replaces the private piece preview without revealing him.
-  await expect(page.locator('.route-turn-count')).toHaveCount(188)
+  // The stationary pointer is now above the latest discovery on the public
+  // board, where Jack’s distance preview no longer applies.
+  await expect(page.locator('.route-turn-count')).toHaveCount(0)
   await expect(page.locator('.possible-outcome-marker')).toHaveCount(0)
 })

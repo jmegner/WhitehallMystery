@@ -123,28 +123,29 @@ test('the entire map suppresses native context menus even when a hold misses eve
   expect(await cursor(page)).toBe(0)
 })
 
-for (const stage of ['jackMove', 'investigatorAction'] as const) {
-  test(`the latest discovery previews Street distances instead of clue outcomes during ${stage}`, async ({ page }) => {
-    await restore(page, { ...investigatorState(stage), round: 2, reachedDiscoveries: [33, 54] })
-    const latest = page.locator('[data-board-hover="location:54"]')
-    await latest.hover()
-    await expect(page.locator('.route-turn-count')).toHaveCount(188)
-    await expect(page.locator('.route-turn-count[aria-label^="Location 36:"]')).toHaveText('1')
-    await expect(page.locator('.possible-outcome-marker, .route-preview-line')).toHaveCount(0)
-    await page.locator('[data-board-hover="location:33"]').hover()
-    if (stage === 'investigatorAction') {
-      await expect(page.locator('.route-turn-count')).toHaveCount(0)
-      await expect(page.locator('.possible-outcome-marker').first()).toBeVisible()
-      await page.getByRole('checkbox', { name: /^maybes/ }).uncheck()
-      await latest.hover()
-      await expect(page.locator('.route-turn-count')).toHaveCount(188)
-      await expect(page.locator('.jack-marker')).toHaveCount(0)
-    } else {
-      await expect(page.locator('.route-preview-line').first()).toBeVisible()
-    }
-    expect(await cursor(page)).toBe(0)
-  })
-}
+test('Jack’s latest discovery previews Street distances with maybes enabled', async ({ page }) => {
+  await restore(page, { ...investigatorState('jackMove'), round: 2, reachedDiscoveries: [33, 54] })
+  await page.locator('.investigator-knowledge-toggle input').check()
+  await page.locator('[data-board-hover="location:54"]').hover()
+  await expect(page.locator('.route-turn-count')).toHaveCount(188)
+  await expect(page.locator('.route-turn-count[aria-label^="Location 36:"]')).toHaveText('1')
+  await expect(page.locator('.possible-outcome-marker, .route-preview-line')).toHaveCount(0)
+  await page.locator('[data-board-hover="location:33"]').hover()
+  await expect(page.locator('.route-preview-line').first()).toBeVisible()
+  expect(await cursor(page)).toBe(0)
+})
+
+test('investigators preview clue outcomes at the latest discovery with maybes enabled', async ({ page }) => {
+  await restore(page, investigatorState())
+  const latest = page.locator('[data-board-hover="location:54"]')
+  await latest.hover()
+  await expect(page.locator('.possible-outcome-yes').first()).toBeVisible()
+  await expect(page.locator('.route-turn-count')).toHaveCount(0)
+  await page.getByRole('checkbox', { name: /^maybes/ }).uncheck()
+  await latest.hover()
+  await expect(page.locator('.possible-outcome-marker, .route-turn-count, .jack-marker')).toHaveCount(0)
+  expect(await cursor(page)).toBe(0)
+})
 
 test.describe('touch long-press', () => {
   test.use({ hasTouch: true })
@@ -181,14 +182,21 @@ test.describe('touch long-press', () => {
     await expect.poll(() => cursor(page)).toBe(1)
   })
 
-  test('the latest discovery pins Street distances without clue outcomes or an action', async ({ page }) => {
-    await restore(page, { ...investigatorState(), round: 2, reachedDiscoveries: [33, 54] })
+  test('Jack’s latest discovery pins Street distances without clue outcomes or an action', async ({ page }) => {
+    await restore(page, investigatorState('jackMove'))
+    await page.locator('.investigator-knowledge-toggle input').check()
     const touch = await touchInput(page)
     await touch.hold(page.locator('[data-board-hover="location:54"]'), page.locator('.route-turn-count'))
     await expect(page.locator('.route-turn-count')).toHaveCount(188)
     await expect(page.locator('.route-turn-count[aria-label^="Location 36:"]')).toHaveText('1')
     await expect(page.locator('.possible-outcome-marker')).toHaveCount(0)
-    await touch.hold(page.getByLabel('Location 36, selectable', { exact: true }), page.locator('.possible-outcome-marker'))
+    expect(await cursor(page)).toBe(0)
+  })
+
+  test('investigators pin clue outcomes at the latest discovery without searching it', async ({ page }) => {
+    await restore(page, investigatorState())
+    const touch = await touchInput(page)
+    await touch.hold(page.locator('[data-board-hover="location:54"]'), page.locator('.possible-outcome-yes'))
     await expect(page.locator('.route-turn-count')).toHaveCount(0)
     expect(await cursor(page)).toBe(0)
   })
