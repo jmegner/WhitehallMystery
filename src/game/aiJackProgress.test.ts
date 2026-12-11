@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { chooseJackMove, jackMoveActions } from './aiJack'
-import { jackEscapeForecast } from './aiJackLookahead'
+import { finalDiscoveryApproaches, jackEscapeForecast } from './aiJackLookahead'
 import { minimumDiscoveryMoves } from './aiDiscoveryDistance'
 import { createInitialGame, gameReducer, legalNormalDestinations } from './gameEngine'
 import { adjacentCirclesForCrossing, reachableCrossings } from './mapData'
@@ -110,5 +110,21 @@ describe('Jack deadline-aware escapes', () => {
       specialRemaining: { ...state.specialRemaining, [type]: 0 } }
     expect(chooseJackMove(next, () => 0)).toMatchObject({ type: 'normal', path: [goal] })
     expect(jackEscapeForecast({ ...state, specialRemaining: { coach: 0, alley: 0, boat: 0 } }).minimumLegalExits).toBe(0)
+  })
+})
+
+describe('Jack’s final discovery approach', () => {
+  test('rejects a Street approach that a reply can block even though Jack’s landing is safe', () => {
+    const state = { ...base(179), investigatorPositions: { red: 'GB' } }
+    expect(threatened(state).has(179)).toBe(false)
+    expect(legalNormalDestinations(state)).toContain(177)
+    expect(finalDiscoveryApproaches(state, 177, [179])).toEqual(new Set())
+  })
+
+  test('rejects an open approach if every reply leaves the discovery in arrest range on arrival', () => {
+    const state = { ...base(161), investigatorPositions: { red: 'GN' } }
+    expect(threatened(state).has(161)).toBe(false)
+    expect(legalNormalDestinations(state)).toContain(177)
+    expect(finalDiscoveryApproaches(state, 177, [161])).toEqual(new Set())
   })
 })

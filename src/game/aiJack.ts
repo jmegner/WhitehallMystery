@@ -2,7 +2,7 @@ import { gameReducer, legalJackDestinations, legalNormalDestinations } from './g
 import { adjacentCirclesForCrossing, circlesById, crossings, jackTransitions, reachableCrossings } from './mapData'
 import type { GameAction, GameState, JackMoveType } from './types'
 import { randomChoice } from './aiRandom'
-import { jackEscapeForecast } from './aiJackLookahead'
+import { finalDiscoveryApproaches, jackEscapeForecast } from './aiJackLookahead'
 import { minimumDiscoveryMoves } from './aiDiscoveryDistance'
 import { JACK_PROGRESS_WEIGHT, JACK_THREAT_WEIGHT, jackPacePenalty, jackSpecialCost } from './aiJackScoring'
 
@@ -70,13 +70,26 @@ function bestJackMoves(state: GameState): JackPlan[] {
       else for (const second of legalJackDestinations({ ...planning, jackMoveSelection: { type, path: [first] } })) consider(type, [first, second])
     }
   }
+  // A safe-looking retreat must never outrank a route that can still finish.
+  // Keep a legal fallback for positions that are already beyond rescue.
+  const eligible = (timelyCandidates.length ? timelyCandidates : candidates).sort((a, b) => b.score - a.score)
+  if (targets.length === 1 && timelyCandidates.length) {
+    const goal = targets[0]!
+    const safe = timelyCandidates.filter(candidate => !threats.has(candidate.path.at(-1)!))
+    const finish = safe.find(candidate => candidate.path.at(-1) === goal)
+    if (finish) return [finish]
+
+    // The deadline counts slots. For the final discovery, also favor a safe
+    // landing that keeps the next-turn finish open against every reply.
+    const approaches = finalDiscoveryApproaches(state, goal, safe.map(candidate => candidate.path.at(-1)!))
+    const preferred = safe.filter(candidate => approaches.has(candidate.path.at(-1)!))
+    if (preferred.length) return preferred.filter(candidate => candidate.score >= preferred[0]!.score - JACK_TIE_MARGIN)
+  }
+
   let bestScore = -Infinity
   const rated: JackPlan[] = []
   const penalties = new Map<string, number>()
-  // A safe-looking retreat must never outrank a route that can still finish.
-  // Keep a legal fallback for positions that are already beyond rescue.
-  const eligible = timelyCandidates.length ? timelyCandidates : candidates
-  for (const candidate of eligible.sort((a, b) => b.score - a.score)) {
+  for (const candidate of eligible) {
     // Lookahead only subtracts risk, so lower base scores cannot overtake this
     // bound. Avoid expensive forecasts for moves already clearly inferior.
     if (candidate.score < bestScore - JACK_TIE_MARGIN) break

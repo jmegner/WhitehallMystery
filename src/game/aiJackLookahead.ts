@@ -1,4 +1,4 @@
-import { legalJackDestinations } from './gameEngine'
+import { legalInvestigatorDestinations, legalJackDestinations } from './gameEngine'
 import { adjacentCirclesForCrossing, jackTransitions, reachableCrossings } from './mapData'
 import { INVESTIGATOR_ORDER, type GameState } from './types'
 import { minimumDiscoveryMoves } from './aiDiscoveryDistance'
@@ -24,6 +24,43 @@ function reach(start: string): Set<string> {
 function threats(start: string): Set<number> {
   if (!threatened.has(start)) threatened.set(start, new Set([...reach(start)].flatMap(adjacentCirclesForCrossing)))
   return threatened.get(start)!
+}
+
+// The caller has already checked that Jack cannot be arrested at these landings.
+// Check every reply because a single blocked Street leg can delay the finish.
+export function finalDiscoveryApproaches(state: GameState, goal: number, destinations: number[]): Set<number> {
+  const approaches = new Map<number, string[][]>()
+  for (const destination of destinations) {
+    const paths = jackTransitions.get(destination)?.get(goal)
+    if (paths) approaches.set(destination, paths)
+  }
+
+  let safeArrivalPossible = false
+  const visit = (index: number, positions: Positions) => {
+    if (!approaches.size) return
+    const color = INVESTIGATOR_ORDER[index]
+    if (color === undefined) {
+      const occupied = Object.values(positions)
+      for (const [destination, paths] of approaches) {
+        if (!paths.some(path => path.every(crossing => !occupied.includes(crossing)))) approaches.delete(destination)
+      }
+      // If a crossing in arrest range is already occupied, that investigator
+      // can stay. Otherwise any investigator who can reach it can move there.
+      safeArrivalPossible ||= occupied.every(crossing => !threats(crossing).has(goal))
+    } else if (positions[color]) {
+      const reply = { ...state, activeInvestigator: index, investigatorPositions: positions }
+      for (const crossing of legalInvestigatorDestinations(reply)) {
+        visit(index + 1, { ...positions, [color]: crossing })
+      }
+    } else {
+      visit(index + 1, positions)
+    }
+  }
+  visit(0, state.investigatorPositions)
+
+  // If every reply leaves an arrest within reach on arrival, Jack should
+  // still consider other moves and try to find a less exposed approach.
+  return safeArrivalPossible ? new Set(approaches.keys()) : new Set()
 }
 
 // The input is Jack's *next* turn: the candidate move has already consumed its

@@ -102,6 +102,24 @@ test('AI Jack keeps his last Round 1 Coach when a safe Street advance suffices',
   expect(currentHistoryState(await savedHistory(page))).toEqual(after)
 })
 
+test('AI Jack coaches to 161 to keep the final Street move to 177 open', async ({ page }) => {
+  const history = createGameHistory({ ...createInitialGame(), stage: 'jackMove', round: 3, moveSlot: 1, currentJack: 181,
+    discoveryLocations: [34, 77, 129, 177], reachedDiscoveries: [34, 77, 129], roundTrail: [129, 181],
+    investigatorPositions: { yellow: 'HS', blue: 'HY', red: 'HR' },
+    specialRemaining: { coach: 1, alley: 1, boat: 2 },
+    publicRound: { start: 129, moves: [], observations: [] },
+  })
+  await restoreGame(page, history, 'investigators')
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Yellow Investigator: Move', exact: true })).toBeVisible({ timeout: 15000 })
+
+  const after = currentHistoryState(await savedHistory(page))
+  expect(after.roundTrail).toEqual([129, 181, 163, 161])
+  expect(after.moveSlot).toBe(3)
+  expect(after.specialRemaining).toEqual({ coach: 0, alley: 1, boat: 2 })
+  expect(after.publicRound?.moves.at(-1)).toMatchObject({ type: 'coach', startSlot: 2, endSlot: 3 })
+})
+
 for (const { from, goal, reached, type } of [
   { from: 102, goal: 71, reached: [117, 129, 5], type: 'alley' as const },
   { from: 80, goal: 130, reached: [1, 5, 117], type: 'boat' as const },
